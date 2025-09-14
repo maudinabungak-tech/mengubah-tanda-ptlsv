@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Game: Balik Tanda Saat ×/÷ Negatif</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--ink:#e5e7eb;--muted:#9aa4b2;--ok:#22c55e;--bad:#ef4444;--accent:#2563eb}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,Arial}
+    .wrap{max-width:960px;margin:24px auto;padding:16px}
+    h1{margin:0 0 6px}
+    p.sub{color:var(--muted);margin:0 0 14px}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:16px}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .btn{border:none;border-radius:12px;padding:10px 14px;font-weight:700;color:white;background:linear-gradient(135deg,#2563eb,#22c55e);cursor:pointer}
+    .pill{font-size:12px;color:var(--muted)}
+    .q{font-size:22px;margin:8px 0 6px}
+    .op{font-size:18px;color:#cbd5e1}
+    .signs{display:flex;gap:12px;margin:8px 0}
+    .sign{font-size:28px;line-height:1;border:2px solid #334155;border-radius:14px;padding:10px 18px;background:#0b1220;color:#e5e7eb;cursor:pointer}
+    .sign[aria-pressed="true"]{outline:3px solid #2563eb;background:#111827}
+    .feedback{min-height:22px;margin-top:10px}
+    .ok{color:var(--ok)}
+    .bad{color:var(--bad)}
+    .num{width:100%;height:160px;border-radius:10px;background:#0b1220;margin-top:10px;cursor:crosshair}
+    details{margin-top:12px}
+    .kbd{font-family:ui-monospace,Menlo,Consolas,monospace;background:#111827;border:1px solid #374151;padding:2px 6px;border-radius:6px;color:#cbd5e1}
+    .test-pass{color:#22c55e}.test-fail{color:#ef4444}
+    .hint{color:#9aa4b2;font-size:13px}
+    .explain{background:#0b1220;border:1px solid #1f2937;border-radius:12px;padding:12px;line-height:1.5}
+    .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Balik Tanda Saat ×/÷ Negatif</h1>
+    <p class="sub">Tentukan tanda hasil setelah <em>keduanya</em> dikali/dibagi bilangan. Fokus: jika pengali/pembagi <strong>negatif</strong>, tanda harus <strong>dibalik</strong>! (Keyboard: <span class="kbd">&lt;</span>, <span class="kbd">&gt;</span>, <span class="kbd">=</span>, <span class="kbd">Enter</span>)</p>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <span class="pill" id="modePill">—</span>
+        <span class="pill">Skor: <b id="score">0</b></span>
+      </div>
+
+      <div class="q" id="baseQ">—</div>
+      <div class="op" id="opText">—</div>
+      <div class="q" id="askQ">—</div>
+
+      <div class="signs">
+        <button class="sign" data-sign="<" aria-pressed="false">&lt;</button>
+        <button class="sign" data-sign=">" aria-pressed="false">&gt;</button>
+        <button class="sign" data-sign="=" aria-pressed="false">=</button>
+      </div>
+
+      <div class="row">
+        <button class="btn" id="check">Cek</button>
+        <button class="btn" id="next" style="background:linear-gradient(135deg,#9333ea,#22c55e)">Soal Baru</button>
+      </div>
+
+      <div class="feedback" id="feedback"></div>
+
+      <details open>
+        <summary><strong>Bukti di Garis Bilangan (seret titikmu sendiri)</strong></summary>
+        <p class="hint">Seret titik <span style="color:#ef4444">merah</span> dan <span style="color:#22c55e">hijau</span> ke posisi yang menurutmu benar. Gunakan <strong>garis atas</strong> untuk kondisi <em>sebelum</em> dan <strong>garis bawah</strong> untuk kondisi <em>sesudah</em>. Klik <strong>Cek Bukti</strong> untuk menilai letak titikmu.</p>
+        <canvas id="lineBefore" class="num" title="Sebelum"></canvas>
+        <canvas id="lineAfter" class="num" title="Sesudah"></canvas>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="checkProof">Cek Bukti</button>
+          <span id="proofFb" class="feedback"></span>
+        </div>
+      </details>
+
+      <details id="explainWrap">
+        <summary><strong>Pembahasan</strong></summary>
+        <div id="explainBox" class="explain">Kerjakan satu soal dulu, lalu pembahasan lengkap akan tampil di sini.</div>
+        <div class="row" style="gap:12px;margin-top:8px">
+          <canvas id="proofBefore" class="num" title="Bukti: Sebelum"></canvas>
+          <canvas id="proofAfter" class="num" title="Bukti: Sesudah"></canvas>
+        </div>
+      </details>
+
+      <details>
+        <summary><strong>Self Test</strong></summary>
+        <div id="testSummary">Menjalankan tes…</div>
+        <ul id="testList"></ul>
+      </details>
+    </div>
+  </div>
+
+  <script>
+    const $=s=>document.querySelector(s); const $$=s=>document.querySelectorAll(s);
+    let state={a:0,b:0,baseSign:'<',k:-2,mode:'kali',answer:'<',range:{min:-12,max:12}}, chosen=null, score=0;
+    const proof={ before:{r:0,g:0}, after:{r:0,g:0} }; // r=merah (a), g=hijau (b)
+
+    function randInt(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+    function pick(arr){return arr[Math.floor(Math.random()*arr.length)]}
+
+    // ================== ROUND ==================
+    function newRound(){
+      chosen=null; $$('.sign').forEach(b=>b.setAttribute('aria-pressed','false'));
+      $('#feedback').textContent=''; $('#feedback').className='feedback';
+      $('#proofFb').textContent=''; $('#proofFb').className='feedback';
+
+      // Operation: 70% negatif, 30% positif; 50% kali, 50% bagi
+      const isNeg = Math.random()<0.7; const isMul = Math.random()<0.5;
+      const kMag = pick([2,3,4]);
+      const k = isNeg? -kMag : kMag;
+
+      let a,b; // Pastikan hasil SESUDAH operasi tetap bilangan bulat (tanpa koma)
+      if(isMul){
+        // Perkalian selalu bulat: pilih a,b acak dan beda
+        a = randInt(-9,9); b = randInt(-9,9); while(a===b){ a = randInt(-9,9); b = randInt(-9,9); }
+      } else {
+        // Pembagian: pilih a,b yang merupakan kelipatan kMag agar a/k dan b/k bulat
+        a = randInt(-9,9)*kMag; b = randInt(-9,9)*kMag; while(a===b){ a = randInt(-9,9)*kMag; b = randInt(-9,9)*kMag; }
+      }
+
+      const baseSign = a<b? '<' : '>';
+      const flip = (k<0);
+      const resSign = flip ? (baseSign==='<'? '>' : '<') : baseSign;
+
+      // Hitung hasil transform untuk menentukan rentang sumbu (semua bulat)
+      const a2 = transform(a,isMul,k), b2 = transform(b,isMul,k);
+      const minVal = Math.min(a,b,a2,b2), maxVal = Math.max(a,b,a2,b2);
+      const pad = 2; // ruang kiri/kanan
+      const min = Math.max(-60, Math.floor(minVal-pad));
+      const max = Math.min( 60, Math.ceil (maxVal+pad));
+
+      state={a,b,baseSign,k,mode:isMul?'kali':'bagi',answer:resSign,flip,range:{min,max}};
+
+      $('#modePill').textContent = `Mode: ${isMul? 'Perkalian' : 'Pembagian'} ${k}`;
+      $('#baseQ').textContent = `Diketahui: ${a} ${baseSign} ${b}`;
+      $('#opText').textContent = `${isMul? 'Kalikan' : 'Bagi'} kedua ruas dengan ${k}`;
+      $('#askQ').textContent = `Maka: ${a} ${baseSign} ${b}  ⇒  ${a}${isMul?'×':'÷'}${k} __ ${b}${isMul?'×':'÷'}${k}`;
+
+      // Reset bukti: siswa harus geser sendiri (tidak ditampilkan jawabannya)
+      proof.before.r = 0; proof.before.g = 0; proof.after.r = 0; proof.after.g = 0;
+      drawNumberLine($('#lineBefore'), proof.before.r, proof.before.g, 'Sebelum: tarik titik ke posisi yang benar', state.range);
+      drawNumberLine($('#lineAfter'),  proof.after.r,  proof.after.g,  'Sesudah: tarik titik ke posisi yang benar', state.range);
+
+      // Kosongkan pembahasan & bukti
+      $('#explainBox').innerHTML = 'Kerjakan satu soal dulu, lalu pembahasan lengkap akan tampil di sini.';
+      drawProofLines();
+    }
+
+    function transform(x,isMul,k){ return isMul? x*k : Math.trunc(x/k); } // pastikan integer untuk pembagian
+
+    // ================== GARIS BILANGAN ==================
+    function drawNumberLine(canvas, v1, v2, label, range){
+      if(!range) range = {min:-12,max:12};
+      const ctx=canvas.getContext('2d'); const dpr=window.devicePixelRatio||1; const rect=canvas.getBoundingClientRect();
+      canvas.width=Math.round(rect.width*dpr); canvas.height=Math.round(160*dpr); ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.clearRect(0,0,rect.width,160);
+      const y=80,pad=30,w=rect.width-2*pad;
+      const toX=v=> pad + (v-range.min) * (w/(range.max-range.min));
+      const toV=px=> Math.round(range.min + ((px-pad)/w)*(range.max-range.min));
+      canvas._nl={pad,w,toX,toV,y,label,range};
+      // axis
+      ctx.strokeStyle='#e5e7eb'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(rect.width-pad,y); ctx.stroke();
+      // ticks integer
+      for(let i=range.min;i<=range.max;i++){
+        const x=toX(i); ctx.strokeStyle=(i===0?'#60a5fa':'#94a3b8'); ctx.lineWidth=(i===0?2:1);
+        ctx.beginPath(); ctx.moveTo(x,y-6); ctx.lineTo(x,y+6); ctx.stroke();
+        if((range.max-range.min)<=34 || i%2===0){ ctx.fillStyle='#cbd5e1'; ctx.textAlign='center'; ctx.font='12px system-ui'; ctx.fillText(i,x,y+24); }
+      }
+      // points (drag targets)
+      drawDot(ctx, toX(v1), y, '#ef4444');
+      drawDot(ctx, toX(v2), y, '#22c55e');
+      ctx.fillStyle='#cbd5e1'; ctx.textAlign='left'; ctx.font='12px system-ui'; ctx.fillText(label, pad, 24);
+    }
+
+    function drawDot(ctx,x,y,color){ ctx.fillStyle=color; ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2); ctx.fill(); }
+
+    function setupDrag(canvas, which){
+      let dragging=null;
+      canvas.addEventListener('mousedown',e=>{ const {left}=canvas.getBoundingClientRect(); const x=e.clientX-left; const {toX}=canvas._nl; const xr=toX((which==='before'?proof.before.r:proof.after.r)); const xg=toX((which==='before'?proof.before.g:proof.after.g)); dragging = Math.abs(x-xr) < Math.abs(x-xg) ? 'r' : 'g'; });
+      canvas.addEventListener('mousemove',e=>{ if(!dragging) return; const {left}=canvas.getBoundingClientRect(); const x=e.clientX-left; const {toV}=canvas._nl; const v=Math.max(canvas._nl.range.min,Math.min(canvas._nl.range.max,toV(x))); if(which==='before'){ proof.before[dragging]=v; drawNumberLine(canvas, proof.before.r, proof.before.g, canvas._nl.label, canvas._nl.range) } else { proof.after[dragging]=v; drawNumberLine(canvas, proof.after.r, proof.after.g, canvas._nl.label, canvas._nl.range) } });
+      canvas.addEventListener('mouseup',()=>{ dragging=null; });
+      canvas.addEventListener('mouseleave',()=>{ dragging=null; });
+      // touch
+      canvas.addEventListener('touchstart',e=>{ const t=e.touches[0]; const {left}=canvas.getBoundingClientRect(); const x=t.clientX-left; const {toX}=canvas._nl; const xr=toX((which==='before'?proof.before.r:proof.after.r)); const xg=toX((which==='before'?proof.before.g:proof.after.g)); dragging = Math.abs(x-xr) < Math.abs(x-xg) ? 'r' : 'g'; }, {passive:true});
+      canvas.addEventListener('touchmove',e=>{ if(!dragging) return; const t=e.touches[0]; const {left}=canvas.getBoundingClientRect(); const x=t.clientX-left; const {toV}=canvas._nl; const v=Math.max(canvas._nl.range.min,Math.min(canvas._nl.range.max,toV(x))); if(which==='before'){ proof.before[dragging]=v; drawNumberLine(canvas, proof.before.r, proof.before.g, canvas._nl.label, canvas._nl.range) } else { proof.after[dragging]=v; drawNumberLine(canvas, proof.after.r, proof.after.g, canvas._nl.label, canvas._nl.range) } }, {passive:true});
+      canvas.addEventListener('touchend',()=>{ dragging=null; }, {passive:true});
+    }
+
+    // ================== UI ==================
+    $$('.sign').forEach(btn=>{ btn.addEventListener('click',()=>{ $$('.sign').forEach(b=>b.setAttribute('aria-pressed','false')); btn.setAttribute('aria-pressed','true'); chosen=btn.dataset.sign; }); });
+
+    window.addEventListener('keydown',e=>{ if(['<','>','='].includes(e.key)){[...$$('.sign')].find(b=>b.dataset.sign===e.key)?.click()} if(e.key==='Enter') $('#check').click() })
+
+    $('#check').addEventListener('click',()=>{
+      if(!chosen){ $('#feedback').className='feedback bad'; $('#feedback').textContent='Pilih salah satu tanda dulu.'; return; }
+      const ok = (chosen===state.answer); if(ok) score++; $('#score').textContent=score;
+      $('#feedback').className='feedback '+(ok?'ok':'bad');
+      $('#feedback').textContent = ok ? '✅ Tepat! '+(state.k<0?'Pengali/pembagi negatif ⇒ tanda dibalik.':'Pengali/pembagi positif ⇒ tanda tetap.')
+                                      : `❌ Belum tepat. Seharusnya: ${state.answer}`;
+      // Tampilkan pembahasan lengkap + bukti sebelum/sesudah
+      showExplanation();
+    })
+
+    $('#checkProof').addEventListener('click',()=>{
+      const isMul = state.mode==='kali'; const a2=transform(state.a,isMul,state.k), b2=transform(state.b,isMul,state.k);
+      const beforeOK = (proof.before.r===state.a && proof.before.g===state.b) || (proof.before.r===state.b && proof.before.g===state.a);
+      const afterOK  = (proof.after.r===a2 && proof.after.g===b2) || (proof.after.r===b2 && proof.after.g===a2);
+
+      let msg=[]; if(beforeOK) msg.push('✅ Sebelum: posisi benar'); else msg.push('❌ Sebelum: seret titik ke posisi yang sesuai');
+      if(afterOK)  msg.push('✅ Sesudah: posisi benar');  else msg.push('❌ Sesudah: seret titik ke posisi yang sesuai');
+      $('#proofFb').className='feedback '+(beforeOK&&afterOK?'ok':'bad');
+      $('#proofFb').textContent=msg.join(' · ');
+    })
+
+    $('#next').addEventListener('click',newRound)
+
+    function resize(){
+      drawNumberLine($('#lineBefore'), proof.before.r, proof.before.g, 'Sebelum: tarik titik ke posisi yang benar', state.range);
+      drawNumberLine($('#lineAfter'),  proof.after.r,  proof.after.g,  'Sesudah: tarik titik ke posisi yang benar', state.range);
+      drawProofLines();
+    }
+    window.addEventListener('resize', resize);
+
+    // ================== Pembahasan ==================
+    function showExplanation(){
+      const isMul = state.mode==='kali';
+      const a2=transform(state.a,isMul,state.k), b2=transform(state.b,isMul,state.k);
+      const base = `${state.a} ${state.baseSign} ${state.b}`;
+      const expr = `${state.a}${isMul?'×':'÷'}${state.k} ${state.answer} ${state.b}${isMul?'×':'÷'}${state.k}`;
+      const flipText = state.k<0
+        ? `<b>Karena dikali/dibagi bilangan negatif (${state.k}), garis bilangan terbalik arahnya</b> sehingga tanda harus dibalik.`
+        : `Karena dikali/dibagi bilangan positif (${state.k}), urutan tidak berubah sehingga tanda tetap.`;
+      const html = `
+        <div>Mulai dari: <span class="mono">${base}</span></div>
+        <div>Lakukan operasi yang sama pada kedua ruas: <span class="mono">${isMul?'×':'÷'} ${state.k}</span></div>
+        <div>Hasilnya: <span class="mono">${expr}</span></div>
+        <hr style="border-color:#1f2937" />
+        <div>${flipText}</div>
+        <div style="margin-top:6px;color:#9aa4b2">Bukti visual: pada garis bilangan, posisi <span class="mono">${state.a}</span> dan <span class="mono">${state.b}</span> berubah menjadi <span class="mono">${a2}</span> dan <span class="mono">${b2}</span>. Arah panah (ke kanan berarti lebih besar) <b>${state.k<0?'berbalik':'tetap sama'}</b>.</div>
+      `;
+      $('#explainBox').innerHTML = html;
+      // Gambar bukti sebelum & sesudah dengan nilai sebenarnya (bukan titik siswa)
+      drawProofLines(true);
+      $('#explainWrap').open = true;
+    }
+
+    function drawProofLines(showValues){
+      const isMul = state.mode==='kali';
+      const a2=transform(state.a,isMul,state.k), b2=transform(state.b,isMul,state.k);
+      const range = state.range;
+      drawNumberLine($('#proofBefore'), showValues?state.a:0, showValues?state.b:0, showValues?`Bukti Sebelum: ${state.a} ${state.baseSign} ${state.b}`:'Bukti Sebelum', range);
+      drawNumberLine($('#proofAfter'),  showValues?a2:0,        showValues?b2:0,        showValues?`Bukti Sesudah: ${a2} ${state.answer} ${b2}`:'Bukti Sesudah', range);
+      // Tambah panah arah perbandingan untuk bukti
+      if(showValues){ addArrow($('#proofBefore'), state.a, state.b); addArrow($('#proofAfter'), a2, b2); }
+    }
+
+    function addArrow(canvas, v1, v2){
+      const ctx=canvas.getContext('2d'); const {toX,y,range}=canvas._nl; const x1=toX(v1), x2=toX(v2);
+      const L=Math.min(x1,x2), R=Math.max(x1,x2);
+      ctx.strokeStyle='#fbbf24'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(L, y-26); ctx.lineTo(R, y-26); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(R, y-26); ctx.lineTo(R-8, y-30); ctx.lineTo(R-8, y-22); ctx.closePath(); ctx.fillStyle='#fbbf24'; ctx.fill();
+    }
+
+    // Init
+    newRound();
+    setupDrag($('#lineBefore'),'before'); setupDrag($('#lineAfter'),'after');
+
+    // ---------- Self tests ----------
+    function expected(a,b,k){ const base = a<b? '<' : '>'; return (k<0) ? (base==='<'? '>' : '<') : base }
+    function runTests(){
+      const tests=[
+        {name:'2<5 ×(-3)', got:expected(2,5,-3), want:'>'},
+        {name:'2<5 ÷(-2)', got:expected(2,5,-2), want:'>'},
+        {name:'-6<-1 ×(-4)', got:expected(-6,-1,-4), want:'>'},
+        {name:'-2<3 ×2', got:expected(-2,3,2), want:'<'},
+        {name:'5>2 ×(-1)', got:expected(5,2,-1), want:'<'},
+      ];
+      const list=$('#testList'); if(!list) return; list.innerHTML=''; let pass=0;
+      tests.forEach(t=>{const li=document.createElement('li'); const ok=t.got===t.want; if(ok) pass++; li.className= ok? 'test-pass':'test-fail'; li.textContent=`${t.name} → ${t.got} (harus ${t.want}) ${ok?'✓':'✗'}`; list.appendChild(li)});
+      $('#testSummary').textContent=`Lulus ${pass}/${tests.length} tes`;
+    }
+    runTests();
+  </script>
+</body>
+</html>
